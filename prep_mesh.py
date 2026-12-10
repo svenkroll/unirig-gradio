@@ -57,3 +57,7 @@ for o in list(bpy.data.objects):
 obj.select_set(True)
 bpy.ops.export_scene.gltf(filepath=a.out, export_format="GLB", use_selection=True)
 print(f"geschrieben: {a.out}")
+# bpy kann beim Beenden des Interpreters abstuerzen (Segfault beim Aufraeumen);
+# Ergebnis ist da schon geschrieben, daher hart und sauber beenden.
+sys.stdout.flush(); sys.stderr.flush()
+import os; os._exit(0)

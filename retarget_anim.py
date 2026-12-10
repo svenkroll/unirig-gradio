@@ -299,3 +299,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+    # bpy kann beim Beenden abstuerzen; Ergebnis ist geschrieben, daher hart beenden
+    import os
+    sys.stdout.flush(); sys.stderr.flush()
+    os._exit(0)

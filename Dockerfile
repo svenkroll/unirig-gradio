@@ -12,6 +12,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git ca-certificates libgl1 libegl1 libglib2.0-0 libgomp1 libsm6 libxext6 \
         libxrender1 libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libx11-6 libosmesa6 \
+        libxt6 libice6 libopengl0 libglx0 \
     && rm -rf /var/lib/apt/lists/*
 
 # PyTorch 2.5.1 mit CUDA 12.4 (laeuft auf 3090/4090/A6000/L40S/A100/H100,
@@ -40,6 +41,12 @@ AutoConfig.from_pretrained('facebook/opt-350m')"
 
 WORKDIR /opt/app
 COPY app.py prep_mesh.py retarget_anim.py ./
+
+# Rauchtest beim Bauen: Blender-Modul laedt, Hilfsskript laeuft durch.
+# Fehlt eine Systembibliothek, bricht hier schon der Build ab statt erst in der App.
+RUN printf 'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n' > /tmp/t.obj \
+ && python prep_mesh.py --in /tmp/t.obj --out /tmp/t.glb --faces 500 \
+ && test -s /tmp/t.glb && rm -f /tmp/t.obj /tmp/t.glb
 
 EXPOSE 7860
 CMD ["python", "/opt/app/app.py"]

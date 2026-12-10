@@ -17,13 +17,38 @@ JOBS = UNIRIG / "jobs"          # relativ zu UniRig, wie in dessen Beispielen
 JOBS.mkdir(exist_ok=True)
 
 
+class StepFailed(Exception):
+    pass
+
+
 def run(cmd, log, cwd=UNIRIG):
-    log.append("$ " + " ".join(cmd))
+    """Fuehrt einen Schritt aus; stdout+stderr landen im Log-Feld und im Container-Log."""
+    head = "$ " + " ".join(cmd)
+    print(head, flush=True)
+    log.append(head)
     p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    tail = p.stdout.strip().splitlines()[-25:]
-    log.extend(tail)
+    out = p.stdout or ""
+    print(out, flush=True)
+    lines = out.strip().splitlines()
+    # bei Fehler mehr Kontext zeigen
+    log.extend(lines[-200:] if p.returncode != 0 else lines[-25:])
     if p.returncode != 0:
-        raise gr.Error(f"Schritt fehlgeschlagen ({cmd[1] if len(cmd) > 1 else cmd[0]}). Log unten ansehen.")
+        log.append(f"!! Exit-Code {p.returncode}")
+        raise StepFailed(Path(cmd[1]).name if len(cmd) > 1 else cmd[0])
+
+
+def guarded(fn, n_outputs):
+    """Fehler nicht als leeres 'Error' anzeigen, sondern Log zurueckgeben."""
+    def wrapper(*args):
+        log = []
+        try:
+            return fn(*args, log=log)
+        except (StepFailed, RuntimeError, FileNotFoundError) as e:
+            log.append(f"FEHLER: {e}")
+            print(f"FEHLER: {e}", flush=True)
+            gr.Warning(f"Fehlgeschlagen: {e}. Details im Log-Feld.")
+            return (None,) * (n_outputs - 1) + ("\n".join(log),)
+    return wrapper
 
 
 def new_job(src_path):
@@ -36,10 +61,9 @@ def new_job(src_path):
     return d, inp
 
 
-def rig(model_file, faces, seed):
+def rig(model_file, faces, seed, log):
     if model_file is None:
         raise gr.Error("Bitte ein Modell hochladen (GLB, OBJ oder FBX).")
-    log = []
     d, inp = new_job(model_file)
     rel = lambda p: str(Path(p).relative_to(UNIRIG))
     target = inp
@@ -51,22 +75,21 @@ def rig(model_file, faces, seed):
     run(["bash", "launch/inference/generate_skeleton.sh", "--input", rel(target),
          "--output", rel(skel), "--seed", str(int(seed))], log)
     if not skel.exists():
-        raise gr.Error("UniRig hat kein Skelett erzeugt. Log ansehen.")
+        raise RuntimeError("UniRig hat kein Skelett erzeugt")
     run(["bash", "launch/inference/generate_skin.sh", "--input", rel(skel), "--output", rel(skin)], log)
     if not skin.exists():
-        raise gr.Error("UniRig hat keine Hautgewichte erzeugt. Log ansehen.")
+        raise RuntimeError("UniRig hat keine Hautgewichte erzeugt")
     run(["bash", "launch/inference/merge.sh", "--source", rel(skin), "--target", rel(target),
          "--output", rel(out)], log)
     if not out.exists():
-        raise gr.Error("Zusammenfuehren fehlgeschlagen. Log ansehen.")
+        raise RuntimeError("Zusammenfuehren fehlgeschlagen")
     log.append(f"fertig: Job {d.name}")
     return str(out), [str(out), str(skin), str(skel)], "\n".join(log)
 
 
-def animate(rigged_file, anim_file, name):
+def animate(rigged_file, anim_file, name, log):
     if rigged_file is None or anim_file is None:
         raise gr.Error("Bitte geriggtes GLB und Mixamo-FBX hochladen.")
-    log = []
     d, tgt = new_job(rigged_file)
     anim = d / "anim.fbx"
     shutil.copy(anim_file, anim)
@@ -74,7 +97,7 @@ def animate(rigged_file, anim_file, name):
     run([sys.executable, str(HERE / "retarget_anim.py"), "--target", str(tgt), "--anim", str(anim),
          "--out", str(out), "--name", name or "Walk"], log, cwd=HERE)
     if not out.exists():
-        raise gr.Error("Kein Ergebnis. Log ansehen (Knochen-Zuordnung).")
+        raise RuntimeError("Kein Ergebnis, siehe Knochen-Zuordnung")
     return str(out), str(out), "\n".join(log)
 
 
@@ -91,7 +114,7 @@ with gr.Blocks(title="UniRig Gradio") as demo:
                 prev1 = gr.Model3D(label="Vorschau geriggtes Modell")
                 files1 = gr.File(label="Downloads (rigged.glb, skin.fbx, skeleton.fbx)", file_count="multiple")
         log1 = gr.Textbox(label="Log", lines=12)
-        b1.click(rig, [m_in, faces, seed], [prev1, files1, log1], api_name="rig")
+        b1.click(guarded(rig, 3), [m_in, faces, seed], [prev1, files1, log1], api_name="rig")
     with gr.Tab("2. Animation"):
         with gr.Row():
             with gr.Column():
@@ -103,7 +126,7 @@ with gr.Blocks(title="UniRig Gradio") as demo:
                 prev2 = gr.Model3D(label="Vorschau")
                 file2 = gr.File(label="Download (animated.glb)")
         log2 = gr.Textbox(label="Log mit Knochen-Zuordnung", lines=16)
-        b2.click(animate, [r_in, a_in, a_name], [prev2, file2, log2], api_name="animate")
+        b2.click(guarded(animate, 3), [r_in, a_in, a_name], [prev2, file2, log2], api_name="animate")
 
 if __name__ == "__main__":
     auth = os.environ.get("GRADIO_AUTH")
