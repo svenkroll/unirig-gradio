@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# nur ein Build gleichzeitig; ein neuer Push wartet, statt parallel latest zu ueberschreiben
+concurrency:
+  group: docker-build
+  cancel-in-progress: false
+
 permissions:
   contents: read
   packages: write
@@ -46,3 +51,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Layer-Cache in der Registry: unveraenderte Schichten (apt, torch, UniRig,
+          # Gewichte) werden wiederverwendet; GHA-Cache (10 GB) ist dafuer zu klein.
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache,mode=max

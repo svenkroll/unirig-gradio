@@ -6,9 +6,9 @@ FROM python:3.11-slim-bookworm
 ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1 \
     HF_HOME=/opt/hf \
-    PYTHONUNBUFFERED=1 \
-    GRADIO_ANALYTICS_ENABLED=False
+    PYTHONUNBUFFERED=1
 
+# Schichten von selten zu oft geaendert sortiert (Layer-Cache).
 # Systembibliotheken fuer bpy (Blender als Python-Modul), open3d und pyrender
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git ca-certificates libgl1 libegl1 libglib2.0-0 libgomp1 libsm6 libxext6 \
@@ -40,6 +40,8 @@ from transformers import AutoConfig; \
 [print(download(p)) for p in ['experiments/skeleton/articulation-xl_quantization_256/model.ckpt','experiments/skin/articulation-xl/model.ckpt']]; \
 AutoConfig.from_pretrained('facebook/opt-350m')"
 
+# ---- ab hier nur noch App-Schichten: Aenderungen an app.py/Skripten/Tests bauen nur diese neu ----
+ENV GRADIO_ANALYTICS_ENABLED=False
 WORKDIR /opt/app
 COPY app.py prep_mesh.py retarget_anim.py ./
 COPY selftest ./selftest
