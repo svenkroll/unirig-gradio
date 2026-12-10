@@ -43,6 +43,15 @@ Nach dem Start zeigt die Instanz unter „Open Ports“ die öffentliche Adresse
 
 Das Paket auf ghcr.io ist nach dem ersten Build privat. Für vast.ai ohne Login unter GitHub → Packages → unirig-gradio → Package settings → „Change visibility“ auf Public stellen.
 
+## Selbsttest im Build
+
+Beim Bauen startet `selftest/run_selftest.py` die App und ruft beide Endpunkte über die Gradio-API auf:
+- **/rig:** Die Vorbereitung läuft echt, die drei UniRig-Schritte werden simuliert, weil der Build keine GPU hat. Geprüft werden Upload, Rückgabe und Downloads.
+- **/animate:** komplett echt, mit einem Testskelett mit neutralen Knochennamen und einer Mixamo-artigen FBX. Das Ergebnis muss eine Animation mit Kanälen enthalten.
+- **Fehlerpfad:** Eine kaputte Datei muss das Log zeigen statt eines leeren Fehlers.
+
+Schlägt etwas davon fehl, bricht der Build ab.
+
 ## Lizenzen
 
 - UniRig: MIT (VAST-AI-Research)

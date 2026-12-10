@@ -6,7 +6,8 @@ FROM python:3.11-slim-bookworm
 ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1 \
     HF_HOME=/opt/hf \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    GRADIO_ANALYTICS_ENABLED=False
 
 # Systembibliotheken fuer bpy (Blender als Python-Modul), open3d und pyrender
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -41,6 +42,7 @@ AutoConfig.from_pretrained('facebook/opt-350m')"
 
 WORKDIR /opt/app
 COPY app.py prep_mesh.py retarget_anim.py ./
+COPY selftest ./selftest
 
 # Rauchtest beim Bauen: Blender-Modul laedt, Hilfsskript laeuft durch.
 # Fehlt eine Systembibliothek, bricht hier schon der Build ab statt erst in der App.
@@ -48,6 +50,10 @@ RUN printf 'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3
  && python prep_mesh.py --in /tmp/t.obj --out /tmp/t.glb --faces 500 \
  && test -s /tmp/t.glb && rm -f /tmp/t.obj /tmp/t.glb \
  && cd /opt/UniRig && python -c "import open3d, src.data.extract, src.inference.merge; print('UniRig-Module ok'); import os; os._exit(0)"
+
+# End-to-End-Selbsttest ueber die Gradio-API: Riggen-Tab (UniRig-GPU-Schritte simuliert),
+# Animations-Tab echt, Fehlerpfad. Bricht den Build ab, wenn etwas davon nicht geht.
+RUN cd /opt/app && python selftest/run_selftest.py && rm -rf /opt/UniRig/jobs/*
 
 EXPOSE 7860
 CMD ["python", "/opt/app/app.py"]
