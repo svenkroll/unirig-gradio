@@ -1,0 +1,45 @@
+# UniRig (VAST-AI-Research) + Gradio-Weboberflaeche
+# Build:  docker build -t ghcr.io/svenkroll/unirig-gradio:latest .
+# Start:  docker run --gpus all -p 7860:7860 -e GRADIO_AUTH=user:passwort ghcr.io/svenkroll/unirig-gradio:latest
+FROM python:3.11-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/opt/hf \
+    PYTHONUNBUFFERED=1
+
+# Systembibliotheken fuer bpy (Blender als Python-Modul), open3d und pyrender
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git ca-certificates libgl1 libegl1 libglib2.0-0 libgomp1 libsm6 libxext6 \
+        libxrender1 libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libx11-6 libosmesa6 \
+    && rm -rf /var/lib/apt/lists/*
+
+# PyTorch 2.5.1 mit CUDA 12.4 (laeuft auf 3090/4090/A6000/L40S/A100/H100,
+# NICHT auf Blackwell / RTX 50xx / RTX Pro 4500/5000)
+RUN pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
+
+# Vorgebaute Wheels statt langer Kompilierung
+RUN pip install https://github.com/Dao-AILab/flash-attention/releases/download/v2.7.4.post1/flash_attn-2.7.4.post1+cu12torch2.5cxx11abiFALSE-cp311-cp311-linux_x86_64.whl \
+ && pip install torch_scatter torch_cluster -f https://data.pyg.org/whl/torch-2.5.0+cu124.html \
+ && pip install spconv-cu124
+
+# UniRig auf festen Stand (Juni 2026), flash_attn aus requirements entfernen (oben schon installiert)
+ARG UNIRIG_COMMIT=6793c6640ff01c8fb389f3993434124bb43d2933
+RUN git clone https://github.com/VAST-AI-Research/UniRig /opt/UniRig \
+ && cd /opt/UniRig && git checkout ${UNIRIG_COMMIT} \
+ && sed -i '/^flash_attn/d' requirements.txt \
+ && pip install -r requirements.txt \
+ && pip install numpy==1.26.4 psutil gradio==5.*
+
+# Gewichte ins Image backen, damit der Container ohne Wartezeit startet
+RUN cd /opt/UniRig && python -c "\
+from src.inference.download import download; \
+from transformers import AutoConfig; \
+[print(download(p)) for p in ['experiments/skeleton/articulation-xl_quantization_256/model.ckpt','experiments/skin/articulation-xl/model.ckpt']]; \
+AutoConfig.from_pretrained('facebook/opt-350m')"
+
+WORKDIR /opt/app
+COPY app.py prep_mesh.py retarget_anim.py ./
+
+EXPOSE 7860
+CMD ["python", "/opt/app/app.py"]
